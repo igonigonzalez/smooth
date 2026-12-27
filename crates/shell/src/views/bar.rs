@@ -60,6 +60,12 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
+/// How wide the pill is when it has nothing new to say.
+pub fn pill_at_rest(st: &State, sh: &Shared) -> f32 {
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H };
+    pill(&mut f, st, st.pill_at_rest());
+    f.x.ceil()
+}
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
         Pill::Toast => 62.0,
@@ -264,7 +270,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, st.pill()),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -552,9 +558,9 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, shows: Pill) {
     let c = f.c;
-    match st.pill() {
+    match shows {
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));

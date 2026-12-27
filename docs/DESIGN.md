@@ -179,6 +179,8 @@ reaches it), whether the pointer called it back, whether something of it is open
 
 - The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
   if the rest of the bar follows.
+- What the pill says for a few seconds does not count for the middle of the row. At an end of it the pill grows outwards and the others stay
+  where they are; between them it takes the same from both sides. Only a bar without room for that is laid out anew.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away.

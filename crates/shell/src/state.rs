@@ -592,19 +592,29 @@ impl State {
         }
     }
     pub fn pill(&self) -> Pill {
+        self.pill_news().unwrap_or_else(|| self.pill_at_rest())
+    }
+    /// What it says for a few seconds, before it goes back to what it showed.
+    fn pill_news(&self) -> Option<Pill> {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
-            Pill::Volume
+            Some(Pill::Volume)
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
-            Pill::Shot
+            Some(Pill::Shot)
         } else if toast.is_some() {
-            Pill::Toast
+            Some(Pill::Toast)
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
-            Pill::Code
-        } else if self.timer.is_some() {
+            Some(Pill::Code)
+        } else {
+            None
+        }
+    }
+    /// What it shows when there is nothing new to say.
+    pub fn pill_at_rest(&self) -> Pill {
+        if self.timer.is_some() {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
