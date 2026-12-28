@@ -1,8 +1,9 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::badge::{Badge, Own, Seen};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Badges, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -392,6 +393,10 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// What apps say themselves about how much is new.
+    pub counts: Vec<Own>,
+    /// Which notifications no longer count on the icon of their app.
+    pub seen: Seen,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
@@ -485,6 +490,8 @@ impl State {
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            counts: vec![],
+            seen: Seen::default(),
             toast: None,
             code: None,
             shot: None,
@@ -559,10 +566,36 @@ impl State {
     }
     /// The app behind a notification. Some programs send theirs under a name of their own.
     pub fn sender(&self, n: &os::notify::Note) -> String {
-        let (id, name) = (&n.aumid, &n.app);
+        self.behind(&n.aumid, &n.app)
+    }
+    fn behind(&self, id: &str, name: &str) -> String {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
-        let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
-        app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+        let app = self.apps.iter().find(|a| a.id == id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
+        app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == name)).map_or(id, |a| &a.id).to_string()
+    }
+    /// The apps with news, for the bar. Those that are muted have none.
+    pub fn news(&self) -> HashMap<String, Badge> {
+        if self.cfg.bar.badges == Badges::Off {
+            return HashMap::new();
+        }
+        let heard = |id: &str, app: &str| !self.cfg.alerts.muted.iter().any(|m| m == id || m == app);
+        let notes = self.notes.iter().map(|n| (self.sender(n), n.aumid.as_str(), n.at)).filter(|n| heard(n.1, &n.0));
+        let own = self.counts.iter().map(|o| (self.behind(&o.sender, ""), o)).filter(|o| heard(&o.1.sender, &o.0));
+        smooth_core::badge::tally(notes, own, &self.seen)
+    }
+    /// What goes on the icon.
+    pub fn badge(&self, b: Badge) -> String {
+        if self.cfg.bar.badges == Badges::Dot {
+            String::new()
+        } else {
+            b.label()
+        }
+    }
+    /// What came for the app in front has been seen. Whether there was something.
+    pub fn look_at_news(&mut self) -> bool {
+        let Some(app) = self.owner.get(&self.active) else { return false };
+        let came: Vec<_> = self.notes.iter().filter(|n| self.sender(n) == *app).map(|n| (n.aumid.clone(), n.at)).collect();
+        came.into_iter().fold(false, |any, (id, at)| self.seen.see(&id, at) || any)
     }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
@@ -693,6 +726,28 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn news_of_an_app_waits_until_it_is_opened() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let app = |id: &str, name: &str| os::apps::App { id: id.into(), name: name.into(), ..Default::default() };
+        st.apps = vec![app("chat!App", "Chat"), app("post", "Post")];
+        let note = |id, aumid: &str, app: &str, at| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at, face: None, link: None };
+        // Some send under a name of their own.
+        st.notes = vec![note(1, "chat!App", "Chat", 10), note(2, "chat!App", "Chat", 11), note(3, "electron.app.Post", "Post", 12)];
+        let news = |st: &State| ["chat!App", "post"].map(|a| st.news().get(a).map(|b| st.badge(*b)));
+        assert_eq!(news(&st), [Some("2".into()), Some("1".into())]);
+        st.owner.insert(5, "post".into());
+        st.active = 5;
+        assert!(st.look_at_news() && !st.look_at_news());
+        assert_eq!(news(&st), [Some("2".into()), None]);
+        st.cfg.bar.badges = Badges::Dot;
+        assert_eq!(news(&st), [Some(String::new()), None]);
+        st.cfg.alerts.muted = vec!["chat!App".into()];
+        assert_eq!(news(&st), [None, None]);
+        st.cfg.alerts.muted.clear();
+        st.cfg.bar.badges = Badges::Off;
+        assert_eq!(news(&st), [None, None]);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

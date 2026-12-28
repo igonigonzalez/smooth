@@ -1,8 +1,9 @@
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
+use smooth_compose::painter::Shared;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -132,6 +133,8 @@ pub struct Sprite {
     pub draw: Drawn,
     /// Grows when the pointer comes near.
     pub magnify: bool,
+    /// What it has on its corner; without words it is only a dot.
+    pub badge: Option<String>,
 }
 #[derive(Clone)]
 pub enum Drawn {
@@ -413,6 +416,26 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
                 p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
             }
         }
+    }
+}
+
+/// Where the badge of a picture goes: over its corner, and to the left if it needs more room.
+pub fn badge_place(sh: &Shared, words: &str, pic: Rect) -> Rect {
+    let h = (pic.h * 0.56).clamp(12.0, 17.0).round();
+    if words.is_empty() {
+        let d = (h * 0.6).round();
+        return rect(pic.right() - d * 0.7, pic.y - d * 0.3, d, d);
+    }
+    let w = (sh.measure(words, h * BADGE_TEXT, 600, None).0 + h * 0.5).ceil().max(h);
+    rect(pic.right() + (h * 0.35).round() - w, pic.y - (h * 0.3).round(), w, h)
+}
+const BADGE_TEXT: f32 = 0.7;
+/// Red as everywhere, dark enough for white on it.
+const BADGE: Color = rgb(0xd92d3a);
+pub fn draw_badge(p: &Painter, words: &str, r: Rect) {
+    p.fill(r, r.h / 2.0, BADGE);
+    if !words.is_empty() {
+        p.text(words, r, Ui::style(r.h * BADGE_TEXT, 600, Color::WHITE, Align::Center));
     }
 }
 

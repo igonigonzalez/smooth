@@ -1,6 +1,7 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
+use smooth_core::badge::{self, Own};
 use smooth_core::looks::Looks;
 use smooth_core::toast::{face, lines, link, Face};
 use std::collections::HashSet;
@@ -32,12 +33,21 @@ pub enum Event {
     Denied,
     /// Everything there is, and which of it is new.
     All(Vec<Note>, Vec<u32>),
+    /// What the apps say themselves about how much is new.
+    Own(Vec<Own>),
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
     Look,
     Remove(u32),
     Clear,
+}
+
+/// Windows counts from 1601, in steps of 100 ns.
+const EPOCH: i64 = 11_644_473_600;
+const TICKS: i64 = 10_000_000;
+fn seconds(at: i64) -> i64 {
+    at / TICKS - EPOCH
 }
 
 /// The list that Windows itself keeps.
@@ -75,12 +85,18 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             aumid: sender,
             title,
             body: lines.join("\n"),
-            at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
+            at: seconds(at.parse().unwrap_or(0)),
             face: face(&xml),
             link: link(&xml),
         });
     }
     Some(out)
+}
+/// The numbers apps have set for themselves, from the same list. There is no official way to those of others.
+fn own() -> Option<Vec<Own>> {
+    const ALL: &CStr = c"SELECT h.PrimaryId, n.Payload, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'badge' AND (IFNULL(n.ExpiryTime, 0) = 0 OR n.ExpiryTime > ?1) ORDER BY h.PrimaryId";
+    let rows = Db::open(&database()?)?.rows(ALL, (crate::util::now() + EPOCH) * TICKS)?;
+    Some(rows.into_iter().filter_map(|r| <[String; 3]>::try_from(r).ok()).map(|[sender, xml, at]| Own { sender, badge: badge::parse(&xml), at: seconds(at.parse().unwrap_or(0)) }).collect())
 }
 /// The official way, in case the other one stops working.
 fn ask(n: &UserNotification) -> Result<Note> {
@@ -102,7 +118,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         aumid: info.and_then(|i| i.AppUserModelId().ok()).map(|s| s.to_string()).unwrap_or_default(),
         title,
         body: lines.join("\n"),
-        at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
+        at: seconds(n.CreationTime()?.UniversalTime),
         face: None,
         link: None,
     })
@@ -129,6 +145,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             post(Event::Denied);
         }
         let mut last: Vec<Note> = vec![];
+        let mut counts: Vec<Own> = vec![];
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
         let mut seen: Option<HashSet<u32>> = None;
@@ -163,6 +180,11 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             if !allowed(l.GetAccessStatus()) {
                 looks.again();
                 continue;
+            }
+            // They change without any notification coming or going.
+            if let Some(v) = own().filter(|v| *v != counts) {
+                counts.clone_from(&v);
+                post(Event::Own(v));
             }
             let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else {
                 looks.again();

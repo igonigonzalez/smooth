@@ -1,7 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
+use crate::ui::{badge_place, draw_badge, draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
@@ -220,6 +220,38 @@ struct Live {
     sprite: Sprite,
     pic: Option<(ContainerVisual, Layer)>,
     dot: Option<Frame>,
+    /// Sits on the picture itself, so it goes wherever that goes.
+    badge: Option<Layer>,
+}
+
+/// Put on a picture what it has on its corner now, or take it off.
+fn badge(cx: &Cx, live: &mut Live, s: &Sprite, fresh: bool) -> Result<()> {
+    let Some((_, pic)) = &live.pic else { return Ok(()) };
+    let kids = pic.visual.Children()?;
+    let Some(words) = &s.badge else {
+        return live.badge.take().map_or(Ok(()), |b| kids.Remove(&b.visual));
+    };
+    let new = live.badge.is_none();
+    if new {
+        let b = cx.gfx.layer()?;
+        kids.InsertAtTop(&b.visual)?;
+        live.badge = Some(b);
+    }
+    let Some(b) = &live.badge else { return Ok(()) };
+    if new || live.sprite.badge != s.badge || live.sprite.r.w != s.r.w || b.stale() {
+        let r = badge_place(&cx.gfx.shared, words, rect(0.0, 0.0, s.r.w, s.r.h));
+        let q = px(r, cx.scale);
+        let more = if cx.st.cfg.bar.magnify { 2.0 } else { 1.0 };
+        b.paint(r.w, r.h, cx.scale * more, |p| draw_badge(p, words, p.area()))?;
+        b.stretch()?;
+        b.visual.SetSize(Vector2 { X: q.w, Y: q.h })?;
+        b.visual.SetOffset(Vector3 { X: q.x, Y: q.y, Z: 0.0 })?;
+        b.visual.SetCenterPoint(Vector3 { X: q.w / 2.0, Y: q.h / 2.0, Z: 0.0 })?;
+        if new && !fresh {
+            scale(&b.visual, Some(0.3), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+        }
+    }
+    Ok(())
 }
 
 /// What can happen to a picture.
@@ -454,7 +486,7 @@ impl Page {
             let r = px(s.r, k);
             let was = old.remove(&s.key);
             let fresh = was.is_none();
-            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
+            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None, badge: None });
             let q = r.h / 2.0;
             match &s.draw {
                 Drawn::Dot(col) => {
@@ -509,6 +541,7 @@ impl Page {
                     }
                 }
             }
+            badge(cx, &mut live, s, fresh)?;
             live.sprite = s.clone();
             self.sprites.insert(s.key.clone(), live);
         }

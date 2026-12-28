@@ -49,6 +49,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// What an app with news has on its icon: how much there is, or only that there is something.
+    Badges { Number, Dot, Off }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -200,6 +204,7 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    pub badges: Badges,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -353,6 +358,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            badges: Badges::Number,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -444,7 +450,7 @@ impl Config {
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
-        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+        self.home.notifications || self.alerts.in_pill || self.alerts.codes || self.bar.badges != Badges::Off
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.
@@ -545,6 +551,11 @@ mod tests {
     fn limits_count_down_unless_told_otherwise() {
         let ai = |s: &str| Config::parse(s).ai;
         assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
+    }
+    #[test]
+    fn notifications_are_only_read_for_something() {
+        let quiet = "[home]\nnotifications = false\n[alerts]\nin_pill = false\ncodes = false\n[bar]\nbadges = ";
+        assert_eq!(["\"off\"", "\"dot\"", "\"number\""].map(|b| Config::parse(&format!("{quiet}{b}\n")).reads_notifications()), [false, true, true]);
     }
     #[test]
     fn a_broken_file_is_kept() {

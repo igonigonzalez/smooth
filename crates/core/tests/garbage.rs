@@ -102,6 +102,9 @@ fn plan_limits() {
         |t| usage::own(t, "file", 0).into_iter().for_each(look),
     );
     feed(&[r#"<toast><visual><image placement="appLogoOverride" hint-crop="circle" src="file:///C%3A/a%C4%85.png"/></visual></toast>"#], |t| drop(smooth_core::toast::face(t)));
+    feed(&[r#"<badge version="1" value="12"/>"#, r#"<badge value='newMessage'></badge>"#], |t| {
+        let _ = smooth_core::badge::parse(t);
+    });
     feed(&[r#"<toast activationType="protocol" launch="ms-settings:a&amp;b"><visual/></toast>"#], |t| drop(smooth_core::toast::link(t)));
     feed(
         &[

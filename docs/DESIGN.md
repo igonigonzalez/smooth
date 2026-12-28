@@ -232,6 +232,11 @@ the time of that file and its write-ahead log: asking Windows for the list takes
 50 of them was all the work an idle Smooth did (`core/looks.rs`). If reading ever stops working, the icon of the app
 is shown instead.
 
+The badge on an app (`core/badge.rs`) is the number the app has set for itself, which is in the same list, or else how many of its notifications
+have come since it was last in front. An app that says 0 is believed for what came until then: some say so once and never count.
+Opening an app only takes the badge away; its notifications stay in the home panel. What programs like Discord paint over their button on the taskbar
+goes to Explorer alone, so for those the notifications have to do.
+
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
@@ -276,6 +281,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
+| `seen.json` | up to when the notifications of each app no longer count on its icon |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |

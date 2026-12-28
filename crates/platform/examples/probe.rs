@@ -100,6 +100,7 @@ fn main() {
                 let _tx = notify::start(std::sync::Arc::new(|e| match e {
                     notify::Event::Denied => println!("denied"),
                     notify::Event::All(v, new) => println!("{} notes from {:?}, new {new:?}", v.len(), v.iter().map(|n| &n.app).collect::<Vec<_>>()),
+                    notify::Event::Own(v) => v.iter().for_each(|o| println!("{} says {:?} at {}", o.sender, o.badge, o.at)),
                 }));
                 wait(2500);
             }
