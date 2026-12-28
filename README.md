@@ -169,6 +169,8 @@ your computer and from the status line of Claude Code, which you can connect and
 signs in anywhere for them. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
+The strip behind the bar is painted from the settings file of TranslucentTB, which is only read.
+
 ## Limits from anywhere
 
 *Settings → AI limits → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this

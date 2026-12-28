@@ -346,6 +346,7 @@ impl App {
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
+        os::translucent::watch(a.link.post(Msg::Translucent));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -979,6 +980,12 @@ impl App {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
             }
+            Msg::Translucent(s) => {
+                st.translucent = Some(s);
+                self.dirty |= topic::VIEW;
+                self.follow();
+                self.bands();
+            }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
@@ -1213,6 +1220,7 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        self.bands();
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
@@ -1345,11 +1353,33 @@ impl App {
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
+        self.follow();
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
+        }
+    }
+
+    /// Hear of every step of the window in front, if something depends on where it is.
+    fn follow(&self) {
+        let st = &self.st;
+        let strip = st.strip() && st.translucent.is_some_and(|t| t.minds_windows());
+        wins::FOLLOW.store(st.cfg.bar.hide == Hide::Covered || strip, Relaxed);
+    }
+    /// Paint the strip behind the bar as TranslucentTB would, on every screen by what is open there.
+    fn bands(&mut self) {
+        let st = &self.st;
+        let plan = st.translucent.filter(|_| st.strip());
+        let of = |id: isize| {
+            let plan = plan?;
+            let here = || st.wins.iter().filter(|w| w.monitor == id && !w.minimized);
+            let (window, maximised) = (here().next().is_some(), here().any(|w| wins::maximised(w.hwnd)));
+            plan.look(smooth_core::translucent::Scene { saver: st.battery.is_some_and(|b| b.saver), window, maximised })
+        };
+        for s in &mut self.screens {
+            let look = of(s.m.id);
+            let _ = s.band(st, self.motion, look);
         }
     }
 
@@ -1496,6 +1526,7 @@ impl App {
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
+        self.bands();
         self.aside();
     }
     /// Show as much of the bar on each screen as is wanted there.
@@ -2139,6 +2170,10 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if was.bar.strip != now.bar.strip {
+            self.follow();
+            self.bands();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

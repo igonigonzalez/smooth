@@ -171,6 +171,12 @@ The bar reserves its strip as an ordinary app bar, so maximised windows end abov
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 
+TranslucentTB paints the taskbar from inside Explorer, in the same window as the icons, so with the taskbar hidden there is nothing of it to
+show. The strip behind the bar (`Bar::strip`) is painted by Smooth instead (`compose/band.rs`), from the settings TranslucentTB keeps in a file:
+`core/translucent.rs` picks the look for the desktop, open windows, a maximised one and the battery saver. Its looks for Start, search and
+Task View, its rules for single windows and its list of ignored windows are left out, and Windows alone decides how strong the blur is.
+TranslucentTB writes that file when it quits or when its settings are opened for editing, not with every change in its menu.
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle
@@ -287,6 +293,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
+- `TRANSLUCENTTB_SETTINGS` is the file to take for the settings of TranslucentTB.
 - `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 

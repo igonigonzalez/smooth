@@ -382,6 +382,8 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// `None` where TranslucentTB has not been used.
+    pub translucent: Option<smooth_core::translucent::Settings>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -437,6 +439,10 @@ pub struct State {
 }
 
 impl State {
+    /// Is there to be a strip behind the bar? Not next to the taskbar it imitates.
+    pub fn strip(&self) -> bool {
+        self.cfg.bar.strip && self.cfg.general.replace_taskbar
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
@@ -472,6 +478,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            translucent: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
