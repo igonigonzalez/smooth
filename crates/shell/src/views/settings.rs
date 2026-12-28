@@ -281,6 +281,14 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+            l.pick(
+                tr("Notification badges"),
+                tr("What waits in an app, until you open it"),
+                picks!(cfg.bar.badges, bar.badges; tr("Off") => Badges::Off, tr("Dot") => Badges::Dot, tr("Number") => Badges::Number),
+            );
+            if cfg.bar.badges != Badges::Off && st.notes_denied {
+                l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
+            }
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));

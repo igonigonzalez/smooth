@@ -107,6 +107,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub seen: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -260,6 +261,7 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.seen = store::load(&file("seen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -912,6 +914,18 @@ impl App {
             self.dirty |= topic::APPS;
         }
         self.used.0 = self.st.owner.get(&h).cloned().unwrap_or_default();
+        self.look_at_news();
+    }
+    /// Whoever has an app in front of them knows what it had to say.
+    fn look_at_news(&mut self) {
+        if self.st.look_at_news() {
+            self.seen_changed();
+            self.dirty |= topic::NOTES;
+        }
+    }
+    fn seen_changed(&mut self) {
+        self.unsaved.seen = true;
+        self.after(Tick::Save, 5000);
     }
 
     pub fn message(&mut self, m: Msg) {
@@ -1831,7 +1845,13 @@ impl App {
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
                 }
+                let notes = &self.st.notes;
+                if self.st.seen.keep(|s| notes.iter().any(|n| n.aumid == s)) {
+                    self.seen_changed();
+                }
+                self.look_at_news();
             }
+            notify::Event::Own(v) => self.st.counts = v,
         }
         self.dirty |= topic::NOTES;
     }
@@ -2155,6 +2175,7 @@ impl App {
         if now.reads_notifications() != self.to.notes.is_some() {
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
+            self.st.counts.clear();
             self.st.notes_denied = false;
         }
         if was.alerts.agents != now.alerts.agents {
@@ -2203,6 +2224,9 @@ impl App {
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
+        }
+        if u.seen {
+            ok &= store::save(&file("seen.json"), &st.seen).is_ok();
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
