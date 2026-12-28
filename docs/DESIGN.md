@@ -193,6 +193,8 @@ reaches it), whether the pointer called it back, whether something of it is open
   from there. It leaves once the pointer is 80 units away.
 - What is full screen has the edge to itself, without the thread. A video has buttons down there, and in many games the pointer wanders about
   unseen while the mouse turns the view.
+- A program that covers the screen to take a picture of it, like Lightshot, changes nothing: until it is gone the bar neither steps aside
+  nor comes to the front, and the list of windows stays as it was.
 - The space between an island and the edge belongs to the island. The pointer that called the bar is right there, so it already points at something,
   and the edge is easy to hit.
 - To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in

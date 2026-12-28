@@ -396,6 +396,12 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }
 
+/// Does a program in front cover the screen to take a picture of it? Lightshot and others show a still of the
+/// desktop to choose a part from.
+pub fn capturing() -> bool {
+    let h = foreground();
+    fullscreen(h).is_some() && process_path(pid(hwnd(h))).is_some_and(|exe| smooth_core::stash::is_shot(&exe, None))
+}
 /// The monitor a window covers completely, taskbar area included.
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
@@ -701,6 +707,9 @@ mod tests {
         assert!(!is_fullscreen_window("Chrome_WidgetWin_1", WS_THICKFRAME, false, screen, screen));
         assert!(!is_fullscreen_window("IslandWindow", WS_POPUP, false, screen, screen));
         assert!(!is_fullscreen_window("Windows.UI.Core.CoreWindow", WS_POPUP, false, screen, screen));
+        // Lightshot lays one window over all screens.
+        let all = RECT { left: -1920, top: 0, right: 2560, bottom: 1643 };
+        assert!(is_fullscreen_window("#32770", WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS, false, all, screen));
     }
     #[test]
     fn a_bubble_is_small() {
