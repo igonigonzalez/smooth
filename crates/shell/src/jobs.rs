@@ -33,6 +33,8 @@ pub enum Msg {
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
+    /// How TranslucentTB is set up, if it is.
+    Translucent(smooth_core::translucent::Settings),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),

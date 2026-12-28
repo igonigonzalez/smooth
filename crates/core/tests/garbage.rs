@@ -156,3 +156,12 @@ fn text_fields() {
         let _ = (t.selected(), t.before(b));
     }
 }
+
+#[test]
+fn settings_of_translucenttb() {
+    feed(&[include_str!("translucenttb.json"), "{\"desktop_appearance\": {\"accent\": \"blur\", \"color\": \"#12345678\",},} // \"/*"], |t| {
+        if let Some(s) = translucent::Settings::parse(t) {
+            let _ = s.look(translucent::Scene { saver: true, window: true, maximised: true });
+        }
+    });
+}

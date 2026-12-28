@@ -259,6 +259,9 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            if st.translucent.is_some() && cfg.general.replace_taskbar {
+                l.toggle(tr("Strip behind the bar"), tr("Painted the way TranslucentTB is set to paint the taskbar"), cfg.bar.strip, |c| c.bar.strip ^= true);
+            }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));

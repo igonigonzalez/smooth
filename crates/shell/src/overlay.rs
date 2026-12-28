@@ -8,8 +8,9 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Band, Behind, Bitmap, Gfx, GlassStyle, Layer, Paint, Thumbs};
 use smooth_core::config::{Edge, Island};
+use smooth_core::translucent::{Accent, Look};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -140,6 +141,9 @@ pub struct Overlay {
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     panels: ContainerVisual,
+    /// The strip behind the islands, and what it looks like now.
+    band: Band,
+    look: Option<Look>,
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
@@ -195,6 +199,8 @@ impl Overlay {
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
+        let band = Band::new(gfx)?;
+        root.Children()?.InsertAtTop(&band.visual)?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
@@ -209,6 +215,8 @@ impl Overlay {
             _target: target,
             bars,
             panels,
+            band,
+            look: None,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
@@ -277,7 +285,32 @@ impl Overlay {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
+        // Painted from the same backdrop, so it has to be painted again.
+        self.look = None;
         Ok(())
+    }
+
+    /// Paint the strip behind the islands, or take it away. It is exactly the space the bar reserves.
+    pub fn band(&mut self, st: &State, motion: Motion, look: Option<Look>) -> Result<()> {
+        if let Some(l) = look.filter(|_| self.look != look) {
+            let (w, h) = (self.m.w as f32, self.m.h as f32);
+            let tall = (layout::STRIP * self.scale).round();
+            let bottom = st.cfg.bar.edge == Edge::Bottom;
+            let area = rect(0.0, if bottom { h - tall } else { 0.0 }, w, tall);
+            let behind = match l.accent {
+                Accent::Color => Behind::Clear,
+                Accent::Blur => Behind::Blur,
+                Accent::Acrylic => Behind::Acrylic,
+            };
+            let paint = Paint { behind, tint: l.color, solid: st.pal.solid, line: l.line.then_some((st.pal.line, bottom)) };
+            self.band.paint(&self.gfx, area, (w, h), &self.style.backdrop, paint)?;
+        }
+        self.look = look;
+        self.show_band(motion)
+    }
+    /// It comes and goes with the islands, and is no company for the pill alone.
+    fn show_band(&self, motion: Motion) -> Result<()> {
+        self.band.show(self.look.is_some() && self.side == Side::Here, motion.popover())
     }
 
     /// Keep maximised windows off the bar.
@@ -771,6 +804,7 @@ impl Overlay {
         } else if was == Side::Gone {
             self.wake();
         }
+        let _ = self.show_band(motion);
         self.mask(st);
     }
     fn wake(&mut self) {
