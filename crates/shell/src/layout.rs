@@ -13,14 +13,10 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
-/// Where the pill is in the order of the user.
-fn middle_of(order: &[Island]) -> usize {
-    order.iter().position(|i| *i == Island::Pill).unwrap_or(0)
-}
 /// The row with a pill of that width, and what stands apart from it in the corner. Fills in `ctx.apps`.
 fn line_up(st: &State, sh: &Shared, ctx: &mut Ctx, pill: f32) -> (Vec<Placed<Island>>, Option<Placed<Island>>) {
     let order = &st.cfg.bar.order;
-    let mid = middle_of(order);
+    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let width = |i: Island| match i {
         Island::Apps => 0.0,
         Island::Pill => pill,
@@ -46,36 +42,45 @@ fn line_up(st: &State, sh: &Shared, ctx: &mut Ctx, pill: f32) -> (Vec<Placed<Isl
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
+    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays where it is.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let mut placed = row(&items, ctx.w, GAP);
+    let mut placed = row(&items, Island::Apps, ctx.w, GAP, MARGIN);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
+            placed = row(&items, Island::Apps, ctx.w, GAP, MARGIN);
         }
         room
     });
     (placed, corner)
 }
 
+/// One island takes another width. The apps stay in the middle, so it grows away from them. Where not all of them fit
+/// any more, the outermost give way.
+fn resize(placed: &[Placed<Island>], who: Island, w: f32, width: f32) -> Vec<Placed<Island>> {
+    let items: Vec<_> = placed.iter().map(|p| Item { kind: p.kind, w: if p.kind == who { w } else { p.w } }).collect();
+    if items.iter().map(|i| i.w + GAP).sum::<f32>() - GAP <= width - MARGIN * 2.0 {
+        return row(&items, Island::Apps, width, GAP, MARGIN);
+    }
+    let at = |i: Island| placed.iter().position(|p| p.kind == i);
+    let hold = match at(who).cmp(&at(Island::Apps)) {
+        Ordering::Less => 1.0,
+        Ordering::Equal => 0.5,
+        Ordering::Greater => 0.0,
+    };
+    grow(placed, who, w, hold, width, GAP, MARGIN)
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
-    let mid = middle_of(order);
     let rest = bar::pill_at_rest(st, sh);
     let (mut placed, mut corner) = line_up(st, sh, ctx, rest);
-    // What the pill says for a moment must not move what the user is about to click. At an end of the row it grows outwards.
+    // What the pill says for a moment must not cost the apps their room, so they are counted for the pill at rest.
     let now = bar::size(st, sh, *ctx, Island::Pill).0;
     if now != rest && grown.is_none_or(|g| g.0 != Island::Pill) {
-        let hold = match placed.iter().position(|p| p.kind == Island::Pill) {
-            Some(0) if placed.len() > 1 => 1.0,
-            Some(i) if i > 0 && i + 1 == placed.len() => 0.0,
-            _ => 0.5,
-        };
-        let news = grow(&placed, Island::Pill, now, hold, ctx.w, GAP, MARGIN);
+        let news = resize(&placed, Island::Pill, now, ctx.w);
         let apart = corner.is_none_or(|c| news.last().is_none_or(|p| p.x + p.w + GAP <= c.x));
         if news.len() == placed.len() && apart {
             placed = news;
@@ -85,14 +90,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
     }
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
-        };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        placed = resize(&placed, i, s.0, ctx.w);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -209,15 +207,16 @@ mod tests {
             Some(Toast { note, until: std::time::Instant::now() + std::time::Duration::from_secs(60), to: To::Sender })
         };
         let at = |v: &[(Island, Rect)], i: Island| v.iter().find(|p| p.0 == i).unwrap().1;
-        for order in [[Island::Pill, Island::Apps, Island::Status], [Island::Status, Island::Apps, Island::Pill]] {
+        for order in [[Island::Pill, Island::Apps, Island::Status], [Island::Status, Island::Apps, Island::Pill], [Island::Apps, Island::Pill, Island::Status]] {
             let (mut ctx, mut st) = screen(1920.0, 1080.0);
             st.cfg.bar.order = order.to_vec();
             st.tasks = (0..10).map(|i| Task { id: format!("app{i}"), windows: vec![], pinned: true }).collect();
             let before = islands(&st, &sh, &mut ctx, None);
             st.toast = news();
             let after = islands(&st, &sh, &mut ctx, None);
-            for i in [Island::Apps, Island::Status] {
-                assert_eq!(at(&after, i), at(&before, i), "{i:?} in {order:?}");
+            assert_eq!(at(&after, Island::Apps), at(&before, Island::Apps), "{order:?}");
+            if order[1] == Island::Apps {
+                assert_eq!(at(&after, Island::Status), at(&before, Island::Status), "{order:?}");
             }
             assert!(at(&after, Island::Pill).w > at(&before, Island::Pill).w);
             // On a full bar nobody goes missing for it.
@@ -226,6 +225,44 @@ mod tests {
                 let v = islands(&st, &sh, &mut screen(w, 900.0).0, None);
                 assert_eq!(v.iter().map(|p| p.0).collect::<Vec<_>>(), order, "on {w}");
                 assert!(v.iter().all(|(_, r)| r.x >= 0.0 && r.right() <= w), "{v:?} on {w}");
+            }
+        }
+    }
+    #[test]
+    fn the_apps_stay_in_the_middle_and_the_pill_grows_away_from_them() {
+        use smooth_core::tasks::Task;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Status];
+        let at = |v: &[(Island, Rect)], i: Island| v.iter().find(|p| p.0 == i).unwrap().1;
+        for n in [0, 1, 6, 11] {
+            st.tasks = (0..n).map(|i| Task { id: format!("app{i}"), windows: vec![], pinned: true }).collect();
+            st.track = None;
+            let before = islands(&st, &sh, &mut ctx, None);
+            assert!((at(&before, Island::Apps).cx() - ctx.w / 2.0).abs() <= 0.5, "{before:?}");
+            // Music is not news: the pill keeps this width for as long as it plays.
+            st.track = Some(smooth_platform::media::Track {
+                app: "Player".into(),
+                title: "A song with a rather long name".into(),
+                artist: "Somebody".into(),
+                cover: None,
+                playing: true,
+                position: 0.0,
+                duration: 200.0,
+                at: std::time::Instant::now(),
+                can_next: true,
+                can_prev: true,
+                can_seek: true,
+                sources: 1,
+            });
+            let music = islands(&st, &sh, &mut ctx, None);
+            let home = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 700.0))));
+            for after in [music, home] {
+                for i in [Island::Apps, Island::Status] {
+                    assert_eq!(at(&after, i), at(&before, i), "{i:?} with {n} apps");
+                }
+                let (old, new) = (at(&before, Island::Pill), at(&after, Island::Pill));
+                assert!(new.w > old.w && new.right() == old.right(), "{old:?} {new:?}");
             }
         }
     }
@@ -302,7 +339,10 @@ mod tests {
                 assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
-            assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+            assert!(first.x >= MARGIN && last.right() <= w - MARGIN, "{first:?} {last:?} on {w}");
+            // The apps are in the middle, or as near to it as the longer side lets them.
+            let off = v.iter().find(|i| i.0 == Island::Apps).unwrap().1.cx() - w / 2.0;
+            assert!(off.abs() <= 0.5 || (off > 0.0 && first.x == MARGIN) || (off < 0.0 && last.right() > w - MARGIN - 1.0), "{off} {first:?} {last:?} on {w}");
         }
     }
     #[test]
