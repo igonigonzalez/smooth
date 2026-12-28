@@ -834,7 +834,8 @@ impl App {
             }
             return;
         }
-        if ACTIVATED.contains(&code) {
+        // Not on top of a screenshot that is being taken: the bar is in the picture already.
+        if ACTIVATED.contains(&code) && !wins::capturing() {
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
@@ -1390,6 +1391,9 @@ impl App {
 
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
+        if wins::capturing() {
+            return;
+        }
         let list = self.lister.list();
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
@@ -1445,6 +1449,10 @@ impl App {
 
     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
     pub fn look_around(&mut self) {
+        // What takes a picture of the screen covers it only for a moment, and is no reason to change anything on it.
+        if wins::capturing() {
+            return;
+        }
         let foreground = wins::foreground();
         // Start takes focus from the game. Keep checking the window it will return to.
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
